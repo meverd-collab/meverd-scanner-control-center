@@ -102,7 +102,44 @@ class GitHub:
         return json.loads(raw).get("artifacts", [])
 
     def artifact_zip(self, repo: str, artifact_id: int) -> bytes:
-        return self.request("GET", f"/repos/{repo}/actions/artifacts/{artifact_id}/zip")
+        """Download an artifact without forwarding the GitHub token to storage hosts."""
+        path = f"/repos/{repo}/actions/artifacts/{artifact_id}/zip"
+        req = urllib.request.Request(
+            API + path,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, request, response, code, message, headers, new_url):
+                return None
+
+        opener = urllib.request.build_opener(NoRedirect())
+        try:
+            with opener.open(req, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {301, 302, 303, 307, 308}:
+                detail = exc.read().decode("utf-8", "replace")[:1200]
+                raise RuntimeError(
+                    f"GitHub API GET {path} returned {exc.code}: {detail}"
+                ) from exc
+            location = exc.headers.get("Location")
+            if not location:
+                raise RuntimeError("GitHub artifact response had no redirect Location header") from exc
+
+        # GitHub's redirect URL is a short-lived signed storage URL. It must
+        # receive no GitHub Authorization header; the URL itself grants access.
+        redirected = urllib.request.Request(location, headers={"Accept": "application/zip"})
+        try:
+            with urllib.request.urlopen(redirected, timeout=120) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:1200]
+            raise RuntimeError(f"Artifact storage download returned {exc.code}: {detail}") from exc
 
 
 def make_tasks(config: RunConfig) -> list[dict[str, Any]]:
