@@ -7,19 +7,18 @@ from control_center.orchestrator import make_tasks, _direction
 class OrchestratorPlanTests(unittest.TestCase):
     def env(self):
         return {
-            "RUN_ICHIMOKU": "true", "ICHIMOKU_EXCHANGES": "Wallex,Bitpin",
-            "ICHIMOKU_DIRECTION": "BUY", "RUN_SUPERTREND": "true",
-            "SUPERTREND_EXCHANGES": "Binance,Wallex", "SUPERTREND_DIRECTION": "SELL",
-            "RUN_GOLD": "true", "GOLD_EXCHANGES": "Kifpool",
-            "GOLD_DIRECTION": "BOTH", "CONFIRM_LIVE_SCANS": "NO",
+            "ICHI_WALLEX": "true", "ICHI_BITPIN": "true",
+            "ST_BINANCE": "true", "ST_WALLEX": "true",
+            "GOLD_KIFPOOL": "true",
+            "CRYPTO_DIRECTION": "SELL", "GOLD_DIRECTION": "BOTH",
+            "PREFLIGHT_ONLY": "true",
         }
 
-    def test_builds_independent_scanner_tasks(self):
-        config = from_env(self.env())
-        tasks = make_tasks(config)
-        self.assertEqual(len(tasks), 4)  # two Ichimoku workflows + one each for other scanners
+    def test_builds_independent_scanner_tasks_from_checkboxes(self):
+        tasks = make_tasks(from_env(self.env()))
+        self.assertEqual(len(tasks), 4)
         ichi = [x for x in tasks if x["scanner"] == "Ichimoku"]
-        self.assertEqual([x["exchanges"][0] for x in ichi], ["Wallex", "Bitpin"])
+        self.assertEqual([x["exchanges"][0] for x in ichi], ["Bitpin", "Wallex"])
         st = next(x for x in tasks if x["scanner"] == "SuperTrend")
         self.assertEqual(st["direction"], "SELL")
         self.assertEqual(st["inputs"]["scan_binance"], "true")
