@@ -3,60 +3,133 @@ name: MEVERD Scanner Control Center
 on:
   workflow_dispatch:
     inputs:
-      run_ichimoku:
-        description: "Include the Ichimoku scanner"
+      ichi_binance:
+        description: "Ichimoku — binance"
         required: true
         type: boolean
         default: false
-      ichimoku_exchanges:
-        description: "Ichimoku exchanges, comma-separated (Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex)"
-        required: false
-        type: string
-        default: ""
-      ichimoku_direction:
-        description: "Ichimoku output direction"
+      ichi_kifpool:
+        description: "Ichimoku — kifpool"
+        required: true
+        type: boolean
+        default: false
+      ichi_bit24:
+        description: "Ichimoku — bit24"
+        required: true
+        type: boolean
+        default: false
+      ichi_bitpin:
+        description: "Ichimoku — bitpin"
+        required: true
+        type: boolean
+        default: false
+      ichi_nobitex:
+        description: "Ichimoku — nobitex"
+        required: true
+        type: boolean
+        default: false
+      ichi_ompfinex:
+        description: "Ichimoku — ompfinex"
+        required: true
+        type: boolean
+        default: false
+      ichi_tabdeal:
+        description: "Ichimoku — tabdeal"
+        required: true
+        type: boolean
+        default: false
+      ichi_wallex:
+        description: "Ichimoku — wallex"
+        required: true
+        type: boolean
+        default: false
+      st_binance:
+        description: "SuperTrend — binance"
+        required: true
+        type: boolean
+        default: false
+      st_kifpool:
+        description: "SuperTrend — kifpool"
+        required: true
+        type: boolean
+        default: false
+      st_bit24:
+        description: "SuperTrend — bit24"
+        required: true
+        type: boolean
+        default: false
+      st_bitpin:
+        description: "SuperTrend — bitpin"
+        required: true
+        type: boolean
+        default: false
+      st_nobitex:
+        description: "SuperTrend — nobitex"
+        required: true
+        type: boolean
+        default: false
+      st_ompfinex:
+        description: "SuperTrend — ompfinex"
+        required: true
+        type: boolean
+        default: false
+      st_tabdeal:
+        description: "SuperTrend — tabdeal"
+        required: true
+        type: boolean
+        default: false
+      st_wallex:
+        description: "SuperTrend — wallex"
+        required: true
+        type: boolean
+        default: false
+      gold_kifpool:
+        description: "Gold High Quality — kifpool"
+        required: true
+        type: boolean
+        default: false
+      gold_bit24:
+        description: "Gold High Quality — bit24"
+        required: true
+        type: boolean
+        default: false
+      gold_bitpin:
+        description: "Gold High Quality — bitpin"
+        required: true
+        type: boolean
+        default: false
+      gold_nobitex:
+        description: "Gold High Quality — nobitex"
+        required: true
+        type: boolean
+        default: false
+      gold_ompfinex:
+        description: "Gold High Quality — ompfinex"
+        required: true
+        type: boolean
+        default: false
+      gold_tabdeal:
+        description: "Gold High Quality — tabdeal"
+        required: true
+        type: boolean
+        default: false
+      gold_wallex:
+        description: "Gold High Quality — wallex"
+        required: true
+        type: boolean
+        default: false
+      crypto_direction:
+        description: "Direction for Ichimoku and SuperTrend"
         required: true
         type: choice
         options: [BUY, SELL, BOTH]
         default: BOTH
-      run_supertrend:
-        description: "Include the SuperTrend scanner"
-        required: true
-        type: boolean
-        default: false
-      supertrend_exchanges:
-        description: "SuperTrend exchanges, comma-separated (Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex)"
-        required: false
-        type: string
-        default: ""
-      supertrend_direction:
-        description: "SuperTrend output direction"
-        required: true
-        type: choice
-        options: [BUY, SELL, BOTH]
-        default: BOTH
-      run_gold:
-        description: "Include the Gold High Quality scanner"
-        required: true
-        type: boolean
-        default: false
-      gold_exchanges:
-        description: "Gold exchanges, comma-separated (Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex)"
-        required: false
-        type: string
-        default: ""
       gold_direction:
-        description: "Gold High Quality direction"
+        description: "Direction for Gold High Quality"
         required: true
         type: choice
         options: [BUY, SELL, BOTH]
         default: BUY
-      confirm_live_scans:
-        description: "YES authorizes read-only public-data scans on the selected source repositories"
-        required: true
-        type: choice
-        options: ["NO", "YES"]
-        default: "NO"
 
 permissions:
   contents: read
@@ -81,36 +154,67 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Validate configuration and run offline tests
+      - name: Validate selections and run offline tests
         env:
           PYTHONPATH: src
-          RUN_ICHIMOKU: ${{ inputs.run_ichimoku }}
-          ICHIMOKU_EXCHANGES: ${{ inputs.ichimoku_exchanges }}
-          ICHIMOKU_DIRECTION: ${{ inputs.ichimoku_direction }}
-          RUN_SUPERTREND: ${{ inputs.run_supertrend }}
-          SUPERTREND_EXCHANGES: ${{ inputs.supertrend_exchanges }}
-          SUPERTREND_DIRECTION: ${{ inputs.supertrend_direction }}
-          RUN_GOLD: ${{ inputs.run_gold }}
-          GOLD_EXCHANGES: ${{ inputs.gold_exchanges }}
+          PREFLIGHT_ONLY: "true"
+          ICHI_BINANCE: ${{ inputs.ichi_binance }}
+          ICHI_KIFPOOL: ${{ inputs.ichi_kifpool }}
+          ICHI_BIT24: ${{ inputs.ichi_bit24 }}
+          ICHI_BITPIN: ${{ inputs.ichi_bitpin }}
+          ICHI_NOBITEX: ${{ inputs.ichi_nobitex }}
+          ICHI_OMPFINEX: ${{ inputs.ichi_ompfinex }}
+          ICHI_TABDEAL: ${{ inputs.ichi_tabdeal }}
+          ICHI_WALLEX: ${{ inputs.ichi_wallex }}
+          ST_BINANCE: ${{ inputs.st_binance }}
+          ST_KIFPOOL: ${{ inputs.st_kifpool }}
+          ST_BIT24: ${{ inputs.st_bit24 }}
+          ST_BITPIN: ${{ inputs.st_bitpin }}
+          ST_NOBITEX: ${{ inputs.st_nobitex }}
+          ST_OMPFINEX: ${{ inputs.st_ompfinex }}
+          ST_TABDEAL: ${{ inputs.st_tabdeal }}
+          ST_WALLEX: ${{ inputs.st_wallex }}
+          GOLD_KIFPOOL: ${{ inputs.gold_kifpool }}
+          GOLD_BIT24: ${{ inputs.gold_bit24 }}
+          GOLD_BITPIN: ${{ inputs.gold_bitpin }}
+          GOLD_NOBITEX: ${{ inputs.gold_nobitex }}
+          GOLD_OMPFINEX: ${{ inputs.gold_ompfinex }}
+          GOLD_TABDEAL: ${{ inputs.gold_tabdeal }}
+          GOLD_WALLEX: ${{ inputs.gold_wallex }}
+          CRYPTO_DIRECTION: ${{ inputs.crypto_direction }}
           GOLD_DIRECTION: ${{ inputs.gold_direction }}
-          CONFIRM_LIVE_SCANS: NO
         run: |
           python -m unittest discover -s tests -v
           python -m control_center.orchestrator
       - name: Dispatch selected scanners and build consolidated report
-        if: inputs.confirm_live_scans == 'YES'
         env:
           PYTHONPATH: src
-          RUN_ICHIMOKU: ${{ inputs.run_ichimoku }}
-          ICHIMOKU_EXCHANGES: ${{ inputs.ichimoku_exchanges }}
-          ICHIMOKU_DIRECTION: ${{ inputs.ichimoku_direction }}
-          RUN_SUPERTREND: ${{ inputs.run_supertrend }}
-          SUPERTREND_EXCHANGES: ${{ inputs.supertrend_exchanges }}
-          SUPERTREND_DIRECTION: ${{ inputs.supertrend_direction }}
-          RUN_GOLD: ${{ inputs.run_gold }}
-          GOLD_EXCHANGES: ${{ inputs.gold_exchanges }}
+          PREFLIGHT_ONLY: "false"
+          ICHI_BINANCE: ${{ inputs.ichi_binance }}
+          ICHI_KIFPOOL: ${{ inputs.ichi_kifpool }}
+          ICHI_BIT24: ${{ inputs.ichi_bit24 }}
+          ICHI_BITPIN: ${{ inputs.ichi_bitpin }}
+          ICHI_NOBITEX: ${{ inputs.ichi_nobitex }}
+          ICHI_OMPFINEX: ${{ inputs.ichi_ompfinex }}
+          ICHI_TABDEAL: ${{ inputs.ichi_tabdeal }}
+          ICHI_WALLEX: ${{ inputs.ichi_wallex }}
+          ST_BINANCE: ${{ inputs.st_binance }}
+          ST_KIFPOOL: ${{ inputs.st_kifpool }}
+          ST_BIT24: ${{ inputs.st_bit24 }}
+          ST_BITPIN: ${{ inputs.st_bitpin }}
+          ST_NOBITEX: ${{ inputs.st_nobitex }}
+          ST_OMPFINEX: ${{ inputs.st_ompfinex }}
+          ST_TABDEAL: ${{ inputs.st_tabdeal }}
+          ST_WALLEX: ${{ inputs.st_wallex }}
+          GOLD_KIFPOOL: ${{ inputs.gold_kifpool }}
+          GOLD_BIT24: ${{ inputs.gold_bit24 }}
+          GOLD_BITPIN: ${{ inputs.gold_bitpin }}
+          GOLD_NOBITEX: ${{ inputs.gold_nobitex }}
+          GOLD_OMPFINEX: ${{ inputs.gold_ompfinex }}
+          GOLD_TABDEAL: ${{ inputs.gold_tabdeal }}
+          GOLD_WALLEX: ${{ inputs.gold_wallex }}
+          CRYPTO_DIRECTION: ${{ inputs.crypto_direction }}
           GOLD_DIRECTION: ${{ inputs.gold_direction }}
-          CONFIRM_LIVE_SCANS: ${{ inputs.confirm_live_scans }}
           MEVERD_SCANNER_DISPATCH_TOKEN: ${{ secrets.MEVERD_SCANNER_DISPATCH_TOKEN }}
         run: python -m control_center.orchestrator
       - name: Upload consolidated Excel report
