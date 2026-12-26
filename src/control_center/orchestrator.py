@@ -290,7 +290,7 @@ def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict
 
 def main() -> None:
     config = from_env()
-    print(json.dumps({"preflight": "passed", "live_authorized": config.confirm_live_scans,
+    print(json.dumps({"preflight": "passed", "preflight_only": config.preflight_only,
                       "selections": {name: {"enabled": getattr(config, name).enabled,
                           "exchanges": getattr(config, name).exchanges,
                           "direction": getattr(config, name).direction}
