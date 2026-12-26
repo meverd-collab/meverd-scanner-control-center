@@ -451,7 +451,12 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
                         workbook_count += 1
                         usable_workbooks += 1
                         exchange_hint = task["exchanges"][0] if len(task["exchanges"]) == 1 else ""
-                        for exchange, health in _workbook_health(file, exchange_hint).items():
+                        normalized_filename = file.name.lower().replace(" ", "").replace("-", "").replace("_", "")
+                        file_exchange_hint = next((
+                            exchange for exchange in task["exchanges"]
+                            if exchange.lower().replace(" ", "") in normalized_filename
+                        ), exchange_hint)
+                        for exchange, health in _workbook_health(file, file_exchange_hint).items():
                             existing = health_by_exchange.setdefault(exchange, {
                                 "exchange": health["exchange"], "source_status": "",
                                 "errors": 0, "diagnostic_total": 0, "diagnostic_analyzed": 0,
@@ -470,11 +475,11 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
                         for sheet in ("Qualified_Signals", "Confirmed_Signals"):
                             if sheet in available_sheets:
                                 confirmed.extend(_rows_from_sheet(
-                                    file, sheet, scanner, exchange_hint, task["direction"]
+                                    file, sheet, scanner, file_exchange_hint, task["direction"]
                                 ))
                         if "Recent_Signals" in available_sheets:
                             recent.extend(_rows_from_sheet(
-                                file, "Recent_Signals", scanner, exchange_hint, task["direction"]
+                                file, "Recent_Signals", scanner, file_exchange_hint, task["direction"]
                             ))
                     except Exception as exc:
                         failures.append(
