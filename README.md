@@ -60,10 +60,17 @@ If the secret is missing, a live request fails before any source workflow is dis
 ## Consolidated Excel output
 
 The report contains:
-- Run_Summary: execution metadata, selected scanners, and signal totals.
-- Scanner_Status: source workflow, selected exchanges, run ID, conclusion, and artifact names.
+- Run_Summary: overall status (COMPLETE / PARTIAL / FAILED), execution metadata, selected scanners, exchange/task counts, and signal totals.
+- Scanner_Status: one row per selected scanner/exchange, source run ID, exchange status, diagnostic coverage, error counts, artifact names, and failure details.
 - Confirmed_Signals: qualified/confirmed signals from the selected scanners.
 - Recent_Signals: recent signals from the selected scanners.
+
+### Report completeness rules
+- COMPLETE: every selected exchange has a usable report, reports a successful exchange status, and all listed symbol diagnostics are ANALYZED.
+- PARTIAL: at least one usable report exists, but an exchange failed or is unverified, an artifact/workbook could not be collected or parsed, source errors occurred, or any selected exchange has symbols not analyzed (for example, insufficient history or no current candle).
+- FAILED: no usable source workbook could be collected. A FAILED status workbook is still generated when possible.
+
+A PARTIAL report is still uploaded, but the GitHub Actions run is intentionally marked failed (red) so it cannot be confused with a complete scan. Open the run's Artifacts section to download the workbook. A zero-signal result is not itself a failure if all selected data passed the completeness checks.
 
 Both signal sheets include Scanner and Exchange columns. The workbook is uploaded as a GitHub Actions artifact for 30 days.
 
