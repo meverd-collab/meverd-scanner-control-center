@@ -1,7 +1,7 @@
 import unittest
 
 from control_center.config import from_env
-from control_center.orchestrator import make_tasks, _direction, _task_status, _overall_status
+from control_center.orchestrator import make_tasks, _direction, _task_status, _overall_status, _workbook_health, _exchange_status
 
 
 class OrchestratorPlanTests(unittest.TestCase):
@@ -98,6 +98,34 @@ class OrchestratorPlanTests(unittest.TestCase):
         self.assertEqual(_overall_status([
             {"status": "FAILED"}
         ], 0), "FAILED")
+
+    def test_symbol_diagnostics_make_exchange_partial(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from openpyxl import Workbook
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.xlsx"
+            wb = Workbook()
+            status = wb.active
+            status.title = "Exchange_Status"
+            status.append(["Exchange", "Status", "Errors"])
+            status.append(["Wallex", "SUCCESS", 0])
+            diagnostics = wb.create_sheet("Scan_Diagnostics")
+            diagnostics.append(["Pair", "Scan_Status"])
+            diagnostics.append(["BTCUSDT", "ANALYZED"])
+            diagnostics.append(["ETHUSDT", "NO_CURRENT_BAR"])
+            wb.save(path)
+            wb.close()
+
+            health = _workbook_health(path, "")
+            wallex = health["wallex"]
+            state, details = _exchange_status(
+                wallex, {"conclusion": "success"}, 1, []
+            )
+            self.assertEqual(state, "PARTIAL")
+            self.assertIn("not_analyzed=1", details)
+
 
 if __name__ == "__main__":
     unittest.main()
