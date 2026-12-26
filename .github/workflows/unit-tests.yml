@@ -1,6 +1,8 @@
 name: Control Center Unit Tests
 
 on:
+  push:
+    branches: [fix/partial-report-resilience]
   pull_request:
     branches: [main]
 
