@@ -1,6 +1,6 @@
 # MEVERD Scanner Control Center
 
-A standalone, manual-only orchestrator for three independent MEVERD signal scanners:
+A standalone orchestrator with a daily scheduled run and optional manual runs for three independent MEVERD signal scanners:
 1. Ichimoku
 2. SuperTrend
 3. Gold High Quality
@@ -23,7 +23,13 @@ Ramzinex is excluded: the current Ichimoku main branch has no corresponding Pyth
 - SuperTrend: selected exchanges are passed to the existing multi-exchange workflow. Direction selection filters consolidated output after the source run, because the current multi-exchange workflow does not expose a direction input.
 - Gold High Quality: selected exchanges and BUY/SELL/BOTH are passed directly to the existing Gold workflow.
 
-## Run from GitHub Actions
+## Daily automatic run
+
+The default-branch workflow runs every day at 00:30 UTC (04:00 Asia/Tehran). The scheduled run automatically selects all supported exchanges for all three scanner repositories and uses BOTH direction for every scanner. Gold High Quality supports seven exchanges and does not include Binance; Ichimoku and SuperTrend each support eight.
+
+GitHub Actions scheduled events can be delayed during periods of high platform load; 04:00 Tehran is the configured start time, not a guaranteed exact start time. The consolidated Excel artifact is attached to that day's workflow run and retained for 30 days.
+
+## Run manually from GitHub Actions
 
 Open Actions → MEVERD Scanner Control Center → Run workflow.
 
@@ -76,8 +82,8 @@ Both signal sheets include Scanner and Exchange columns. The workbook is uploade
 
 ## Safety and execution boundaries
 
-- No schedule is configured; the control center is manual-only.
-- The user must manually click Run workflow; that explicit launch authorizes the checked live scans. The workflow completes offline validation before dispatching selected source workflows.
+- The scheduled run automatically dispatches all supported scanner/exchange combinations daily at 04:00 Asia/Tehran, using BOTH direction. Manual Run workflow remains available for user-selected combinations.
+- Scheduled execution uses the configured repository secret to dispatch existing source workflows. Manual Run workflow authorizes only the combinations selected in that form. Both paths complete offline validation before dispatching source workflows.
 - Source scanners continue to use their existing public market-data workflows.
 - No private exchange endpoints, order placement, or automatic trading are used.
 - Fees, spread, slippage, and execution effects are not added by the control center.
