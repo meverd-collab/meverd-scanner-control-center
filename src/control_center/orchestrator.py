@@ -273,14 +273,120 @@ def _overall_status(task_results: list[dict[str, Any]], usable_workbooks: int) -
     return "COMPLETE"
 
 
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _workbook_health(path: Path, exchange_hint: str) -> dict[str, dict[str, Any]]:
+    """Read per-exchange status and symbol-level diagnostics when source reports expose them."""
+    result: dict[str, dict[str, Any]] = {}
+
+    def bucket(exchange: str) -> dict[str, Any]:
+        return result.setdefault(exchange.strip().lower(), {
+            "exchange": exchange, "source_status": "", "errors": 0,
+            "diagnostic_total": 0, "diagnostic_analyzed": 0,
+            "diagnostic_skipped": 0, "diagnostic_statuses": {},
+            "evidence": [],
+        })
+
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        if "Exchange_Status" in wb.sheetnames:
+            ws = wb["Exchange_Status"]
+            rows = ws.iter_rows(values_only=True)
+            headers = next(rows, ())
+            for values in rows:
+                row = dict(zip([str(x) for x in headers], values))
+                exchange = row.get("Source_Exchange") or row.get("Exchange") or exchange_hint
+                if not exchange:
+                    continue
+                item = bucket(str(exchange))
+                status = str(row.get("Status") or "").strip().upper()
+                if status:
+                    item["source_status"] = status
+                errors = _as_int(row.get("Errors"))
+                if errors is None:
+                    errors = 0 if not row.get("Error") else 1
+                item["errors"] += errors
+                item["evidence"].append(
+                    f"Exchange_Status={status or 'unspecified'}; errors={errors}"
+                )
+
+        if "Scan_Diagnostics" in wb.sheetnames:
+            ws = wb["Scan_Diagnostics"]
+            rows = ws.iter_rows(values_only=True)
+            headers = next(rows, ())
+            for values in rows:
+                row = dict(zip([str(x) for x in headers], values))
+                exchange = (
+                    row.get("Source_Exchange") or row.get("Exchange") or exchange_hint
+                )
+                if not exchange:
+                    continue
+                item = bucket(str(exchange))
+                status = str(row.get("Scan_Status") or "").strip().upper()
+                if not status:
+                    continue
+                item["diagnostic_total"] += 1
+                item["diagnostic_statuses"][status] = (
+                    item["diagnostic_statuses"].get(status, 0) + 1
+                )
+                if status == "ANALYZED":
+                    item["diagnostic_analyzed"] += 1
+                else:
+                    item["diagnostic_skipped"] += 1
+                if status in {"ERROR", "FAILED", "API_ERROR", "HISTORY_ERROR"}:
+                    item["errors"] += 1
+    finally:
+        wb.close()
+    return result
+
+
+def _exchange_status(health: dict[str, Any] | None, run: dict | None,
+                     workbook_count: int, failures: list[str]) -> tuple[str, str]:
+    if workbook_count == 0:
+        return "FAILED", "No usable source workbook was parsed."
+    if health is None:
+        return "UNVERIFIED", "No per-exchange status or symbol diagnostics were present."
+    notes = list(health.get("evidence", []))
+    source_status = health.get("source_status", "")
+    if source_status and source_status not in {"SUCCESS", "COMPLETED", "OK"}:
+        notes.append(f"source status={source_status}")
+    if health.get("errors", 0):
+        notes.append(f"data/API errors={health['errors']}")
+    skipped = health.get("diagnostic_skipped", 0)
+    total = health.get("diagnostic_total", 0)
+    if total:
+        notes.append(
+            f"symbol diagnostics: analyzed={health.get('diagnostic_analyzed', 0)}, "
+            f"not_analyzed={skipped}, total={total}"
+        )
+    if skipped or health.get("errors", 0) or (
+        source_status and source_status not in {"SUCCESS", "COMPLETED", "OK"}
+    ):
+        return "PARTIAL", "; ".join(notes)
+    if not total and not source_status:
+        return "UNVERIFIED", "Insufficient exchange-level health data."
+    if run and run.get("conclusion") != "success":
+        notes.append(f"workflow conclusion={run.get('conclusion')}")
+        return "PARTIAL", "; ".join(notes)
+    if failures:
+        return "PARTIAL", "; ".join(notes + failures)
+    return "SUCCESS", "; ".join(notes) or "Exchange-level checks passed."
+
+
 def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple[Path, str]:
-    """Build a workbook even when individual runs, artifacts, or workbooks fail."""
+    """Build a workbook despite isolated run/artifact failures and expose exchange health."""
     OUTPUT.mkdir(exist_ok=True)
     confirmed: list[dict[str, Any]] = []
     recent: list[dict[str, Any]] = []
     status_rows: list[dict[str, Any]] = []
     usable_workbooks = 0
-    normalized_results: list[dict[str, Any]] = []
+    exchange_statuses: list[str] = []
+    task_statuses: list[str] = []
 
     with TemporaryDirectory(prefix="meverd-control-") as tmp:
         root = Path(tmp)
@@ -291,7 +397,7 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
             failures = list(item.get("failures", []))
             artifact_names: list[str] = []
             workbook_count = 0
-            parsed_workbooks = 0
+            health_by_exchange: dict[str, dict[str, Any]] = {}
 
             if run:
                 try:
@@ -344,8 +450,23 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
 
                         workbook_count += 1
                         usable_workbooks += 1
-                        parsed_workbooks += 1
                         exchange_hint = task["exchanges"][0] if len(task["exchanges"]) == 1 else ""
+                        for exchange, health in _workbook_health(file, exchange_hint).items():
+                            existing = health_by_exchange.setdefault(exchange, {
+                                "exchange": health["exchange"], "source_status": "",
+                                "errors": 0, "diagnostic_total": 0, "diagnostic_analyzed": 0,
+                                "diagnostic_skipped": 0, "diagnostic_statuses": {}, "evidence": [],
+                            })
+                            if health["source_status"]:
+                                existing["source_status"] = health["source_status"]
+                            for key in ("errors", "diagnostic_total", "diagnostic_analyzed", "diagnostic_skipped"):
+                                existing[key] += health[key]
+                            for key, count in health["diagnostic_statuses"].items():
+                                existing["diagnostic_statuses"][key] = (
+                                    existing["diagnostic_statuses"].get(key, 0) + count
+                                )
+                            existing["evidence"].extend(health["evidence"])
+
                         for sheet in ("Qualified_Signals", "Confirmed_Signals"):
                             if sheet in available_sheets:
                                 confirmed.extend(_rows_from_sheet(
@@ -362,32 +483,52 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
 
             if not artifacts:
                 failures.append("No non-expired source artifacts were found.")
-            task_status = _task_status(run, workbook_count, failures)
-            run_status = (run or {}).get("conclusion") or (run or {}).get("status") or "NOT_CREATED"
+
+            current_exchange_statuses = []
             for exchange in task["exchanges"]:
+                health = health_by_exchange.get(exchange.strip().lower())
+                state, details = _exchange_status(health, run, workbook_count, failures)
+                current_exchange_statuses.append(state)
+                exchange_statuses.append(state)
+                health = health or {}
                 status_rows.append({
                     "Scanner": scanner,
                     "Exchange": exchange,
                     "Direction_Filter": task["direction"],
                     "Workflow": task["workflow"],
                     "Run_ID": (run or {}).get("id", ""),
-                    "Run_Status": run_status,
-                    "Task_Status": task_status,
-                    "Status_Scope": "workflow-level; repeated for selected exchanges",
-                    "Workbook_Count": workbook_count,
-                    "Parsed_Workbooks": parsed_workbooks,
+                    "Run_Status": (run or {}).get("conclusion") or (run or {}).get("status") or "NOT_CREATED",
+                    "Exchange_Status": state,
+                    "Status_Scope": "exchange-level" if health else "unverified",
+                    "Diagnostic_Analyzed": health.get("diagnostic_analyzed", ""),
+                    "Diagnostic_Not_Analyzed": health.get("diagnostic_skipped", ""),
+                    "Diagnostic_Total": health.get("diagnostic_total", ""),
+                    "Data_Errors": health.get("errors", ""),
                     "Artifacts": ", ".join(x for x in artifact_names if x),
-                    "Failure_Details": " | ".join(dict.fromkeys(failures)),
+                    "Failure_Details": " | ".join(x for x in (details, *failures) if x),
                     "Run_URL": (run or {}).get("html_url", ""),
                 })
-            normalized_results.append({
-                "task": task, "run": run, "status": task_status,
-                "workbook_count": workbook_count, "failures": failures,
-            })
+            if not current_exchange_statuses:
+                task_status = "FAILED" if workbook_count == 0 else "UNVERIFIED"
+            elif all(x == "SUCCESS" for x in current_exchange_statuses) and not failures:
+                task_status = "SUCCESS"
+            elif all(x == "FAILED" for x in current_exchange_statuses):
+                task_status = "FAILED"
+            else:
+                task_status = "PARTIAL"
+            task_statuses.append(task_status)
 
     confirmed = _dedupe(confirmed)
     recent = _dedupe(recent)
-    overall = _overall_status(normalized_results, usable_workbooks)
+    if not task_results or usable_workbooks == 0:
+        overall = "FAILED"
+    elif all(x == "SUCCESS" for x in task_statuses) and all(
+        x == "SUCCESS" for x in exchange_statuses
+    ):
+        overall = "COMPLETE"
+    else:
+        overall = "PARTIAL"
+
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     destination = OUTPUT / f"MEVERD_Scanner_Control_Center_{stamp}.xlsx"
     wb = Workbook()
@@ -401,9 +542,12 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
             x["task"]["scanner"] for x in task_results
         ))),
         ("selected_workflow_tasks", len(task_results)),
-        ("successful_tasks", sum(x["status"] == "SUCCESS" for x in normalized_results)),
-        ("partial_tasks", sum(x["status"] == "PARTIAL" for x in normalized_results)),
-        ("failed_tasks", sum(x["status"] == "FAILED" for x in normalized_results)),
+        ("successful_tasks", sum(x == "SUCCESS" for x in task_statuses)),
+        ("partial_or_unverified_tasks", sum(x in {"PARTIAL", "UNVERIFIED"} for x in task_statuses)),
+        ("failed_tasks", sum(x == "FAILED" for x in task_statuses)),
+        ("successful_exchanges", sum(x == "SUCCESS" for x in exchange_statuses)),
+        ("partial_exchanges", sum(x == "PARTIAL" for x in exchange_statuses)),
+        ("failed_or_unverified_exchanges", sum(x in {"FAILED", "UNVERIFIED"} for x in exchange_statuses)),
         ("usable_source_workbooks", usable_workbooks),
         ("confirmed_signal_rows", len(confirmed)),
         ("recent_signal_rows", len(recent)),
@@ -418,14 +562,16 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
     status = wb.create_sheet("Scanner_Status")
     status.append([
         "Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID",
-        "Run_Status", "Task_Status", "Status_Scope", "Workbook_Count",
-        "Parsed_Workbooks", "Artifacts", "Failure_Details", "Run_URL",
+        "Run_Status", "Exchange_Status", "Status_Scope", "Diagnostic_Analyzed",
+        "Diagnostic_Not_Analyzed", "Diagnostic_Total", "Data_Errors",
+        "Artifacts", "Failure_Details", "Run_URL",
     ])
     for row in status_rows:
         status.append([row[k] for k in (
             "Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID",
-            "Run_Status", "Task_Status", "Status_Scope", "Workbook_Count",
-            "Parsed_Workbooks", "Artifacts", "Failure_Details", "Run_URL",
+            "Run_Status", "Exchange_Status", "Status_Scope", "Diagnostic_Analyzed",
+            "Diagnostic_Not_Analyzed", "Diagnostic_Total", "Data_Errors",
+            "Artifacts", "Failure_Details", "Run_URL",
         )])
     _write_sheet(wb.create_sheet("Confirmed_Signals"), confirmed)
     _write_sheet(wb.create_sheet("Recent_Signals"), recent)
