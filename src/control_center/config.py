@@ -1,4 +1,4 @@
-"""Validated manual-run configuration for the MEVERD Scanner Control Center."""
+"""Validated checkbox-based manual-run configuration for the MEVERD Scanner Control Center."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,19 +16,9 @@ def parse_bool(value: str | None) -> bool:
     return str(value or "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def parse_exchanges(value: str, supported: tuple[str, ...]) -> tuple[str, ...]:
-    lookup = {name.casefold(): name for name in supported}
-    selected: list[str] = []
-    for raw in (value or "").split(","):
-        name = raw.strip()
-        if not name:
-            continue
-        canonical = lookup.get(name.casefold())
-        if canonical is None:
-            raise ValueError(f"Unsupported exchange '{name}'. Supported: {', '.join(supported)}")
-        if canonical not in selected:
-            selected.append(canonical)
-    return tuple(selected)
+def _selected(env: dict[str, str], prefix: str, supported: tuple[str, ...]) -> tuple[str, ...]:
+    selected = tuple(name for name in supported if parse_bool(env.get(f"{prefix}_{name.upper()}")))
+    return selected
 
 
 @dataclass(frozen=True)
@@ -43,7 +33,7 @@ class RunConfig:
     ichimoku: ScannerSelection
     supertrend: ScannerSelection
     gold: ScannerSelection
-    confirm_live_scans: bool
+    preflight_only: bool
 
     @property
     def has_selection(self) -> bool:
@@ -52,17 +42,23 @@ class RunConfig:
 
 def from_env(env: dict[str, str] | None = None) -> RunConfig:
     e = env if env is not None else os.environ
-    selections = {}
-    for key in ("ichimoku", "supertrend", "gold"):
-        enabled = parse_bool(e.get(f"RUN_{key.upper()}"))
-        exchanges = parse_exchanges(e.get(f"{key.upper()}_EXCHANGES", ""), EXCHANGES[key])
-        direction = e.get(f"{key.upper()}_DIRECTION", "BOTH").strip().upper()
-        if direction not in DIRECTIONS:
-            raise ValueError(f"{key.upper()}_DIRECTION must be BUY, SELL, or BOTH")
-        if enabled and not exchanges:
-            raise ValueError(f"Select at least one {key} exchange")
-        selections[key] = ScannerSelection(enabled, exchanges, direction)
-    config = RunConfig(**selections, confirm_live_scans=e.get("CONFIRM_LIVE_SCANS", "NO").strip().upper() == "YES")
+    crypto_direction = e.get("CRYPTO_DIRECTION", "BOTH").strip().upper()
+    gold_direction = e.get("GOLD_DIRECTION", "BUY").strip().upper()
+    if crypto_direction not in DIRECTIONS:
+        raise ValueError("CRYPTO_DIRECTION must be BUY, SELL, or BOTH")
+    if gold_direction not in DIRECTIONS:
+        raise ValueError("GOLD_DIRECTION must be BUY, SELL, or BOTH")
+
+    selections = {
+        "ichimoku": ScannerSelection(False, _selected(e, "ICHI", EXCHANGES["ichimoku"]), crypto_direction),
+        "supertrend": ScannerSelection(False, _selected(e, "ST", EXCHANGES["supertrend"]), crypto_direction),
+        "gold": ScannerSelection(False, _selected(e, "GOLD", EXCHANGES["gold"]), gold_direction),
+    }
+    selections = {
+        key: ScannerSelection(bool(value.exchanges), value.exchanges, value.direction)
+        for key, value in selections.items()
+    }
+    config = RunConfig(**selections, preflight_only=parse_bool(e.get("PREFLIGHT_ONLY", "false")))
     if not config.has_selection:
-        raise ValueError("Select at least one scanner")
+        raise ValueError("Select at least one exchange checkbox in at least one scanner")
     return config
