@@ -1,37 +1,35 @@
 import unittest
-from control_center.config import from_env, parse_exchanges
+from control_center.config import from_env
+
 
 class ConfigTests(unittest.TestCase):
     def base(self):
         return {
-            "RUN_ICHIMOKU": "true", "ICHIMOKU_EXCHANGES": "wallex, Bitpin, WALLEX",
-            "ICHIMOKU_DIRECTION": "BUY", "RUN_SUPERTREND": "false",
-            "SUPERTREND_EXCHANGES": "", "SUPERTREND_DIRECTION": "SELL",
-            "RUN_GOLD": "true", "GOLD_EXCHANGES": "Kifpool,Wallex",
-            "GOLD_DIRECTION": "BOTH", "CONFIRM_LIVE_SCANS": "NO",
+            "ICHI_WALLEX": "true", "ICHI_BITPIN": "true",
+            "ST_BINANCE": "true", "ST_WALLEX": "true",
+            "GOLD_KIFPOOL": "true", "GOLD_WALLEX": "true",
+            "CRYPTO_DIRECTION": "SELL", "GOLD_DIRECTION": "BOTH",
+            "PREFLIGHT_ONLY": "true",
         }
 
-    def test_normalizes_and_deduplicates_exchanges(self):
+    def test_reads_independent_exchange_checkboxes(self):
         c = from_env(self.base())
-        self.assertEqual(c.ichimoku.exchanges, ("Wallex", "Bitpin"))
+        self.assertEqual(c.ichimoku.exchanges, ("Bitpin", "Wallex"))
+        self.assertEqual(c.supertrend.exchanges, ("Binance", "Wallex"))
         self.assertEqual(c.gold.exchanges, ("Kifpool", "Wallex"))
-        self.assertFalse(c.confirm_live_scans)
+        self.assertEqual(c.ichimoku.direction, "SELL")
+        self.assertEqual(c.supertrend.direction, "SELL")
+        self.assertEqual(c.gold.direction, "BOTH")
+        self.assertTrue(c.preflight_only)
 
-    def test_requires_exchange_for_enabled_scanner(self):
-        e = self.base(); e["ICHIMOKU_EXCHANGES"] = ""
-        with self.assertRaisesRegex(ValueError, "at least one ichimoku exchange"):
-            from_env(e)
+    def test_requires_at_least_one_exchange(self):
+        with self.assertRaisesRegex(ValueError, "Select at least one exchange"):
+            from_env({"CRYPTO_DIRECTION": "BUY", "GOLD_DIRECTION": "BUY"})
 
-    def test_rejects_unknown_exchange(self):
-        with self.assertRaisesRegex(ValueError, "Unsupported exchange"):
-            parse_exchanges("Ramzinex", ("Wallex",))
+    def test_rejects_invalid_direction(self):
+        with self.assertRaisesRegex(ValueError, "CRYPTO_DIRECTION"):
+            from_env({**self.base(), "CRYPTO_DIRECTION": "LONG"})
 
-    def test_requires_at_least_one_scanner(self):
-        e = self.base()
-        for k in ("RUN_ICHIMOKU", "RUN_SUPERTREND", "RUN_GOLD"):
-            e[k] = "false"
-        with self.assertRaisesRegex(ValueError, "at least one scanner"):
-            from_env(e)
 
 if __name__ == "__main__":
     unittest.main()
