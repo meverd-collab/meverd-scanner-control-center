@@ -1,6 +1,8 @@
 name: MEVERD Scanner Control Center
 
 on:
+  schedule:
+    - cron: '30 0 * * *'
   workflow_dispatch:
     inputs:
       run_ichimoku:
@@ -73,14 +75,14 @@ jobs:
         env:
           PYTHONPATH: src
           PREFLIGHT_ONLY: "true"
-          RUN_ICHIMOKU: ${{ inputs.run_ichimoku }}
-          RUN_SUPERTREND: ${{ inputs.run_supertrend }}
-          RUN_GOLD: ${{ inputs.run_gold }}
-          ICHI_EXCHANGES: ${{ inputs.ichi_exchanges }}
-          ST_EXCHANGES: ${{ inputs.st_exchanges }}
-          GOLD_EXCHANGES: ${{ inputs.gold_exchanges }}
-          CRYPTO_DIRECTION: ${{ inputs.crypto_direction }}
-          GOLD_DIRECTION: ${{ inputs.gold_direction }}
+          RUN_ICHIMOKU: ${{ github.event_name == 'schedule' && 'true' || inputs.run_ichimoku }}
+          RUN_SUPERTREND: ${{ github.event_name == 'schedule' && 'true' || inputs.run_supertrend }}
+          RUN_GOLD: ${{ github.event_name == 'schedule' && 'true' || inputs.run_gold }}
+          ICHI_EXCHANGES: ${{ github.event_name == 'schedule' && 'Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.ichi_exchanges }}
+          ST_EXCHANGES: ${{ github.event_name == 'schedule' && 'Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.st_exchanges }}
+          GOLD_EXCHANGES: ${{ github.event_name == 'schedule' && 'Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.gold_exchanges }}
+          CRYPTO_DIRECTION: ${{ github.event_name == 'schedule' && 'BOTH' || inputs.crypto_direction }}
+          GOLD_DIRECTION: ${{ github.event_name == 'schedule' && 'BOTH' || inputs.gold_direction }}
         run: |
           python -m unittest discover -s tests -v
           python -m control_center.orchestrator
@@ -88,14 +90,14 @@ jobs:
         env:
           PYTHONPATH: src
           PREFLIGHT_ONLY: "false"
-          RUN_ICHIMOKU: ${{ inputs.run_ichimoku }}
-          RUN_SUPERTREND: ${{ inputs.run_supertrend }}
-          RUN_GOLD: ${{ inputs.run_gold }}
-          ICHI_EXCHANGES: ${{ inputs.ichi_exchanges }}
-          ST_EXCHANGES: ${{ inputs.st_exchanges }}
-          GOLD_EXCHANGES: ${{ inputs.gold_exchanges }}
-          CRYPTO_DIRECTION: ${{ inputs.crypto_direction }}
-          GOLD_DIRECTION: ${{ inputs.gold_direction }}
+          RUN_ICHIMOKU: ${{ github.event_name == 'schedule' && 'true' || inputs.run_ichimoku }}
+          RUN_SUPERTREND: ${{ github.event_name == 'schedule' && 'true' || inputs.run_supertrend }}
+          RUN_GOLD: ${{ github.event_name == 'schedule' && 'true' || inputs.run_gold }}
+          ICHI_EXCHANGES: ${{ github.event_name == 'schedule' && 'Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.ichi_exchanges }}
+          ST_EXCHANGES: ${{ github.event_name == 'schedule' && 'Binance,Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.st_exchanges }}
+          GOLD_EXCHANGES: ${{ github.event_name == 'schedule' && 'Kifpool,Bit24,Bitpin,Nobitex,OMPFinex,Tabdeal,Wallex' || inputs.gold_exchanges }}
+          CRYPTO_DIRECTION: ${{ github.event_name == 'schedule' && 'BOTH' || inputs.crypto_direction }}
+          GOLD_DIRECTION: ${{ github.event_name == 'schedule' && 'BOTH' || inputs.gold_direction }}
           MEVERD_SCANNER_DISPATCH_TOKEN: ${{ secrets.MEVERD_SCANNER_DISPATCH_TOKEN }}
         run: python -m control_center.orchestrator
       - name: Upload consolidated Excel report
