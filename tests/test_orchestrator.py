@@ -1,7 +1,7 @@
 import unittest
 
 from control_center.config import from_env
-from control_center.orchestrator import make_tasks, _direction
+from control_center.orchestrator import make_tasks, _direction, _task_status, _overall_status
 
 
 class OrchestratorPlanTests(unittest.TestCase):
@@ -76,6 +76,28 @@ class OrchestratorPlanTests(unittest.TestCase):
         self.assertEqual(_direction({"Category": "Ichimoku Sell"}), "SELL")
         self.assertEqual(_direction({"Category": "unknown"}), "")
 
+
+    def test_partial_status_when_one_source_is_failed_but_data_exists(self):
+        failed = {"conclusion": "failure"}
+        self.assertEqual(_task_status(failed, 1, ["one exchange failed"]), "PARTIAL")
+        self.assertEqual(_overall_status([
+            {"status": "SUCCESS"}, {"status": "PARTIAL"}
+        ], 2), "PARTIAL")
+
+    def test_complete_status_requires_every_task_to_succeed(self):
+        self.assertEqual(_task_status({"conclusion": "success"}, 1, []), "SUCCESS")
+        self.assertEqual(_overall_status([
+            {"status": "SUCCESS"}, {"status": "SUCCESS"}
+        ], 2), "COMPLETE")
+
+    def test_missing_workbook_is_not_reported_as_success(self):
+        self.assertEqual(_task_status({"conclusion": "success"}, 0, ["artifact missing"]), "FAILED")
+        self.assertEqual(_overall_status([
+            {"status": "FAILED"}, {"status": "SUCCESS"}
+        ], 1), "PARTIAL")
+        self.assertEqual(_overall_status([
+            {"status": "FAILED"}
+        ], 0), "FAILED")
 
 if __name__ == "__main__":
     unittest.main()
