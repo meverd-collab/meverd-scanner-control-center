@@ -118,7 +118,7 @@ class OrchestratorPlanTests(unittest.TestCase):
             wb.save(path)
             wb.close()
 
-            health = _workbook_health(path, "")
+            health = _workbook_health(path, "Wallex")
             wallex = health["wallex"]
             state, details = _exchange_status(
                 wallex, {"conclusion": "success"}, 1, []
