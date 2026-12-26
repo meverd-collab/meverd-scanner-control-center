@@ -9,7 +9,7 @@ The control center does not reimplement or modify strategy calculations. It disp
 
 ## Current exchange coverage
 
-| Scanner | Supported selections |
+| Scanner repository | Supported exchanges |
 |---|---|
 | Ichimoku | Binance, Kifpool, Bit24, Bitpin, Nobitex, OMPFinex, Tabdeal, Wallex |
 | SuperTrend | Binance, Kifpool, Bit24, Bitpin, Nobitex, OMPFinex, Tabdeal, Wallex |
@@ -27,11 +27,19 @@ Ramzinex is excluded: the current Ichimoku main branch has no corresponding Pyth
 
 Open Actions → MEVERD Scanner Control Center → Run workflow.
 
-- Tick the exchange checkboxes independently for Ichimoku, SuperTrend, and Gold High Quality.
-- Choose one shared direction for Ichimoku + SuperTrend, and a separate direction for Gold High Quality. This keeps the form within GitHub's 25-input limit.
-- Clicking **Run workflow** is the explicit authorization for the selected live scans. The workflow first runs offline tests and selection validation, then dispatches only the checked scanners/exchanges.
+1. Select the source repositories with the three independent checkboxes:
+   - Run Ichimoku
+   - Run SuperTrend
+   - Run Gold High Quality
+2. For each selected repository, enter its exchanges as a comma-separated list in that repository's own field. Example: `Wallex,Tabdeal`.
+3. Leave the exchange field empty for every repository whose checkbox is off.
+4. Choose one shared direction for Ichimoku + SuperTrend, and a separate direction for Gold High Quality.
 
-GitHub Actions does not support a multi-select field, but it does support individual boolean inputs. This form uses 23 independent exchange checkboxes (8 Ichimoku, 8 SuperTrend, 7 Gold) plus two direction choices, staying within the 25-input workflow_dispatch limit.
+Only checked repositories are dispatched. A checked repository must have at least one supported exchange. Unsupported exchange names, duplicate names, or exchanges entered for an unchecked repository fail validation before any source workflow is dispatched.
+
+GitHub Actions permits at most 25 workflow_dispatch inputs and does not provide a native multi-select input. The redesigned form uses eight inputs (three repository checkboxes, three independent exchange-list fields, and two direction choices) while preserving independent selection of each scanner and its exchanges.
+
+Clicking **Run workflow** is the explicit authorization for the selected live scans. The workflow first runs offline tests and selection validation, then dispatches only the selected repositories and exchanges.
 
 ## One-time GitHub token setup for live orchestration
 
