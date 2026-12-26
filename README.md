@@ -28,12 +28,11 @@ Ramzinex is excluded: the current Ichimoku main branch has no corresponding Pyth
 Open Actions → MEVERD Scanner Control Center → Run workflow.
 
 - Enable one, two, or all three scanners.
-- Enter selected exchanges for each scanner as comma-separated names.
-- Set each scanner's direction independently.
-- Keep confirm_live_scans=NO for validation only. This performs offline configuration tests and makes no external workflow dispatches or exchange API requests.
-- Select YES only when you explicitly approve live, public, read-only market-data scans.
+- Tick the exchange checkboxes independently for Ichimoku, SuperTrend, and Gold High Quality.
+- Choose one shared direction for Ichimoku + SuperTrend, and a separate direction for Gold High Quality. This keeps the form within GitHub's 25-input limit.
+- Clicking **Run workflow** is the explicit authorization for the selected live scans. The workflow first runs offline tests and selection validation, then dispatches only the checked scanners/exchanges.
 
-GitHub Actions workflow-dispatch forms have a limited number of inputs and do not support real multi-tab checklists. This first version uses three independent exchange text fields so the different exchange universes can be represented within GitHub's input limit.
+GitHub Actions does not support a multi-select field, but it does support individual boolean inputs. This form uses 23 independent exchange checkboxes (8 Ichimoku, 8 SuperTrend, 7 Gold) plus two direction choices, staying within the 25-input workflow_dispatch limit.
 
 ## One-time GitHub token setup for live orchestration
 
