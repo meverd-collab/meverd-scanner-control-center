@@ -309,7 +309,9 @@ def _workbook_health(path: Path, exchange_hint: str) -> dict[str, dict[str, Any]
                     item["source_status"] = status
                 errors = _as_int(row.get("Errors"))
                 if errors is None:
-                    errors = 0 if not row.get("Error") else 1
+                    errors = 0
+                if row.get("Error") and errors == 0:
+                    errors = 1
                 item["errors"] += errors
                 item["evidence"].append(
                     f"Exchange_Status={status or 'unspecified'}; errors={errors}"
@@ -368,11 +370,13 @@ def _exchange_status(health: dict[str, Any] | None, run: dict | None,
         source_status and source_status not in {"SUCCESS", "COMPLETED", "OK"}
     ):
         return "PARTIAL", "; ".join(notes)
-    if not total and not source_status:
-        return "UNVERIFIED", "Insufficient exchange-level health data."
     if run and run.get("conclusion") != "success":
         notes.append(f"workflow conclusion={run.get('conclusion')}")
         return "PARTIAL", "; ".join(notes)
+    if not total:
+        return "UNVERIFIED", "; ".join(
+            notes + ["No symbol-level Scan_Diagnostics rows; coverage cannot be verified."]
+        )
     if failures:
         return "PARTIAL", "; ".join(notes + failures)
     return "SUCCESS", "; ".join(notes) or "Exchange-level checks passed."
