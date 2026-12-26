@@ -68,7 +68,7 @@ concurrency:
 jobs:
   control-center:
     runs-on: ubuntu-latest
-    timeout-minutes: 420
+    timeout-minutes: 360
     steps:
       - name: Checkout control center
         uses: actions/checkout@v4
