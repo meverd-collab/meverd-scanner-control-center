@@ -88,14 +88,14 @@ class GitHub:
         if run is None:
             raise TimeoutError(f"Workflow run was not created: {repo}/{workflow}")
         run_id = run["id"]
-        deadline = time.time() + 6 * 60 * 60
+        deadline = time.time() + 5 * 60 * 60 + 45 * 60
         while time.time() < deadline:
             raw = self.request("GET", f"/repos/{repo}/actions/runs/{run_id}")
             run = json.loads(raw)
             if run.get("status") == "completed":
                 return run
             time.sleep(20)
-        raise TimeoutError(f"Workflow run {run_id} did not complete within six hours")
+        raise TimeoutError(f"Workflow run {run_id} did not complete within five hours and 45 minutes")
 
     def artifacts(self, repo: str, run_id: int) -> list[dict]:
         raw = self.request("GET", f"/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
