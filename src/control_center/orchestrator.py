@@ -296,7 +296,7 @@ def main() -> None:
                           "direction": getattr(config, name).direction}
                           for name in ("ichimoku", "supertrend", "gold")}},
                      ensure_ascii=False), flush=True)
-    if not config.confirm_live_scans:
+    if config.preflight_only:
         print("Offline preflight only. No external workflow was dispatched and no exchange API was contacted.")
         return
     token = os.environ.get("MEVERD_SCANNER_DISPATCH_TOKEN", "")
