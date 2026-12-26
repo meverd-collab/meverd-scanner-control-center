@@ -648,6 +648,12 @@ def main() -> None:
     report, overall = collect_and_report(api, task_results)
     print(f"Control-center workbook: {report}", flush=True)
     print(f"OVERALL_REPORT_STATUS={overall}", flush=True)
+    if overall == "PARTIAL":
+        raise RuntimeError(
+            "A PARTIAL report was generated. The workflow is marked failed intentionally "
+            "so incomplete coverage is not mistaken for a complete scan; the always-run "
+            "upload step will preserve the workbook artifact."
+        )
     if overall == "FAILED":
         raise RuntimeError("No usable source workbook was collected; the status workbook is marked FAILED.")
 
