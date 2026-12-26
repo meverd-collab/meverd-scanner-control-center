@@ -137,5 +137,74 @@ class OrchestratorPlanTests(unittest.TestCase):
         self.assertIn("cannot be verified", details)
 
 
+    def test_partial_report_is_saved_when_another_artifact_download_fails(self):
+        import zipfile
+        from io import BytesIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+        from openpyxl import Workbook, load_workbook
+        from control_center import orchestrator
+
+        workbook_bytes = BytesIO()
+        source_wb = Workbook()
+        source_wb.active.title = "Confirmed_Signals"
+        source_wb.active.append(["Symbol", "Direction"])
+        source_wb.create_sheet("Recent_Signals").append(["Symbol", "Direction"])
+        source_wb.create_sheet("Exchange_Status").append(["Exchange", "Status", "Errors"])
+        source_wb["Exchange_Status"].append(["Wallex", "SUCCESS", 0])
+        diagnostics = source_wb.create_sheet("Scan_Diagnostics")
+        diagnostics.append(["Pair", "Scan_Status"])
+        diagnostics.append(["BTCUSDT", "ANALYZED"])
+        diagnostics.append(["ETHUSDT", "NO_CURRENT_BAR"])
+        source_wb.save(workbook_bytes)
+        source_wb.close()
+
+        archive_bytes = BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("MEVERD_Wallex_Scan.xlsx", workbook_bytes.getvalue())
+
+        class FakeAPI:
+            def artifacts(self, repo, run_id):
+                return [{"id": run_id, "name": "source-report", "expired": False}]
+
+            def artifact_zip(self, repo, artifact_id):
+                if repo == "owner/bad":
+                    raise RuntimeError("simulated storage outage")
+                return archive_bytes.getvalue()
+
+        tasks = [
+            {"task": {"scanner": "Ichimoku", "repo": "owner/good",
+                      "workflow": "wallex.yml", "exchanges": ["Wallex"], "direction": "BOTH"},
+             "run": {"id": 11, "conclusion": "success", "html_url": "https://example.test/11"},
+             "failures": []},
+            {"task": {"scanner": "SuperTrend", "repo": "owner/bad",
+                      "workflow": "multi.yml", "exchanges": ["Nobitex"], "direction": "BOTH"},
+             "run": {"id": 12, "conclusion": "success", "html_url": "https://example.test/12"},
+             "failures": []},
+        ]
+
+        with TemporaryDirectory() as tmp:
+            with mock.patch.object(orchestrator, "OUTPUT", Path(tmp)):
+                report, overall = orchestrator.collect_and_report(FakeAPI(), tasks)
+            self.assertTrue(report.exists())
+            self.assertEqual(overall, "PARTIAL")
+            result_wb = load_workbook(report, read_only=True, data_only=True)
+            try:
+                summary = {row[0]: row[1] for row in result_wb["Run_Summary"].iter_rows(
+                    min_row=2, values_only=True
+                )}
+                self.assertEqual(summary["overall_status"], "PARTIAL")
+                rows = list(result_wb["Scanner_Status"].iter_rows(values_only=True))
+                headers = rows[0]
+                wallex = dict(zip(headers, rows[1]))
+                nobitex = dict(zip(headers, rows[2]))
+                self.assertEqual(wallex["Exchange_Status"], "PARTIAL")
+                self.assertEqual(nobitex["Exchange_Status"], "FAILED")
+                self.assertIn("storage outage", nobitex["Failure_Details"])
+            finally:
+                result_wb.close()
+
+
 if __name__ == "__main__":
     unittest.main()
