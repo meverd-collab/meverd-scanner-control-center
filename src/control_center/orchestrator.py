@@ -248,12 +248,14 @@ def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict
                     recent.extend(_rows_from_sheet(file, "Recent_Signals", scanner,
                         task["exchanges"][0] if len(task["exchanges"]) == 1 else "",
                         task["direction"]))
-            status_rows.append({
-                "Scanner": scanner, "Exchanges": ", ".join(task["exchanges"]),
-                "Direction_Filter": task["direction"], "Workflow": task["workflow"],
-                "Run_ID": run["id"], "Run_Status": run.get("conclusion") or run.get("status"),
-                "Run_URL": run.get("html_url"), "Artifacts": ", ".join(x for x in artifact_names if x),
-            })
+            for exchange in task["exchanges"]:
+                status_rows.append({
+                    "Scanner": scanner, "Exchange": exchange,
+                    "Direction_Filter": task["direction"], "Workflow": task["workflow"],
+                    "Run_ID": run["id"], "Run_Status": run.get("conclusion") or run.get("status"),
+                    "Status_Scope": "workflow-level", "Run_URL": run.get("html_url"),
+                    "Artifacts": ", ".join(x for x in artifact_names if x),
+                })
 
     confirmed = _dedupe(confirmed)
     recent = _dedupe(recent)
@@ -273,9 +275,9 @@ def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict
     ]
     for row in summary_rows: summary.append(list(row))
     status = wb.create_sheet("Scanner_Status")
-    status.append(["Scanner", "Exchanges", "Direction_Filter", "Workflow", "Run_ID", "Run_Status", "Run_URL", "Artifacts"])
+    status.append(["Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID", "Run_Status", "Status_Scope", "Run_URL", "Artifacts"])
     for row in status_rows:
-        status.append([row[k] for k in ("Scanner","Exchanges","Direction_Filter","Workflow","Run_ID","Run_Status","Run_URL","Artifacts")])
+        status.append([row[k] for k in ("Scanner","Exchange","Direction_Filter","Workflow","Run_ID","Run_Status","Status_Scope","Run_URL","Artifacts")])
     _write_sheet(wb.create_sheet("Confirmed_Signals"), confirmed)
     _write_sheet(wb.create_sheet("Recent_Signals"), recent)
     for ws in wb.worksheets:
