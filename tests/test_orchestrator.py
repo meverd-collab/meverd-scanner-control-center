@@ -127,5 +127,15 @@ class OrchestratorPlanTests(unittest.TestCase):
             self.assertIn("not_analyzed=1", details)
 
 
+    def test_missing_symbol_diagnostics_are_unverified_not_complete(self):
+        state, details = _exchange_status(
+            {"source_status": "SUCCESS", "errors": 0, "diagnostic_total": 0,
+             "diagnostic_analyzed": 0, "diagnostic_skipped": 0, "evidence": []},
+            {"conclusion": "success"}, 1, []
+        )
+        self.assertEqual(state, "UNVERIFIED")
+        self.assertIn("cannot be verified", details)
+
+
 if __name__ == "__main__":
     unittest.main()
