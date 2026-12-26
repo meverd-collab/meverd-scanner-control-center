@@ -36,6 +36,35 @@ class OrchestratorPlanTests(unittest.TestCase):
         self.assertEqual(tasks[0]["scanner"], "SuperTrend")
         self.assertEqual(tasks[0]["exchanges"], ["Tabdeal"])
 
+
+    def test_artifact_download_does_not_forward_auth_to_redirect_host(self):
+        from control_center.orchestrator import GitHub
+        from email.message import Message
+        from io import BytesIO
+        from unittest import mock
+        import urllib.error
+
+        headers = Message()
+        headers["Location"] = "https://signed-storage.example/artifact.zip"
+        redirect = urllib.error.HTTPError(
+            "https://api.github.com/artifact", 302, "Found", headers, BytesIO()
+        )
+        opener = mock.Mock()
+        opener.open.side_effect = redirect
+
+        with mock.patch("control_center.orchestrator.urllib.request.build_opener",
+                        return_value=opener), \\
+             mock.patch("control_center.orchestrator.urllib.request.urlopen",
+                        return_value=BytesIO(b"zip-data")) as storage_open:
+            result = GitHub("test-token").artifact_zip("owner/repo", 123)
+
+        self.assertEqual(result, b"zip-data")
+        api_request = opener.open.call_args.args[0]
+        self.assertEqual(api_request.get_header("Authorization"), "Bearer test-token")
+        storage_request = storage_open.call_args.args[0]
+        self.assertIsNone(storage_request.get_header("Authorization"))
+        self.assertEqual(storage_request.full_url, "https://signed-storage.example/artifact.zip")
+
     def test_direction_detection(self):
         self.assertEqual(_direction({"Direction": "buy"}), "BUY")
         self.assertEqual(_direction({"Category": "Ichimoku Sell"}), "SELL")
