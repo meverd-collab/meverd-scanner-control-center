@@ -52,10 +52,16 @@ class OrchestratorPlanTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.side_effect = redirect
 
-        with mock.patch("control_center.orchestrator.urllib.request.build_opener",
-                        return_value=opener), \\
-             mock.patch("control_center.orchestrator.urllib.request.urlopen",
-                        return_value=BytesIO(b"zip-data")) as storage_open:
+        with (
+            mock.patch(
+                "control_center.orchestrator.urllib.request.build_opener",
+                return_value=opener,
+            ),
+            mock.patch(
+                "control_center.orchestrator.urllib.request.urlopen",
+                return_value=BytesIO(b"zip-data"),
+            ) as storage_open,
+        ):
             result = GitHub("test-token").artifact_zip("owner/repo", 123)
 
         self.assertEqual(result, b"zip-data")
