@@ -1,4 +1,4 @@
-"""Validated checkbox-based manual-run configuration for the MEVERD Scanner Control Center."""
+"""Validated manual-run configuration for the MEVERD Scanner Control Center."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,9 +16,20 @@ def parse_bool(value: str | None) -> bool:
     return str(value or "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _selected(env: dict[str, str], prefix: str, supported: tuple[str, ...]) -> tuple[str, ...]:
-    selected = tuple(name for name in supported if parse_bool(env.get(f"{prefix}_{name.upper()}")))
-    return selected
+def _parse_exchanges(raw: str | None, supported: tuple[str, ...], scanner: str) -> tuple[str, ...]:
+    requested = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    if not requested:
+        return ()
+    by_lower = {name.lower(): name for name in supported}
+    unknown = [name for name in requested if name.lower() not in by_lower]
+    if unknown:
+        raise ValueError(f"Unsupported {scanner} exchange(s): {', '.join(unknown)}")
+    normalized = [by_lower[name.lower()] for name in requested]
+    if len({name.lower() for name in normalized}) != len(normalized):
+        raise ValueError(f"Duplicate exchange in {scanner} selection")
+    # Keep a stable order in task generation and reports.
+    selected = {name.lower() for name in normalized}
+    return tuple(name for name in supported if name.lower() in selected)
 
 
 @dataclass(frozen=True)
@@ -49,16 +60,22 @@ def from_env(env: dict[str, str] | None = None) -> RunConfig:
     if gold_direction not in DIRECTIONS:
         raise ValueError("GOLD_DIRECTION must be BUY, SELL, or BOTH")
 
-    selections = {
-        "ichimoku": ScannerSelection(False, _selected(e, "ICHI", EXCHANGES["ichimoku"]), crypto_direction),
-        "supertrend": ScannerSelection(False, _selected(e, "ST", EXCHANGES["supertrend"]), crypto_direction),
-        "gold": ScannerSelection(False, _selected(e, "GOLD", EXCHANGES["gold"]), gold_direction),
-    }
-    selections = {
-        key: ScannerSelection(bool(value.exchanges), value.exchanges, value.direction)
-        for key, value in selections.items()
-    }
+    definitions = (
+        ("ichimoku", "RUN_ICHIMOKU", "ICHI_EXCHANGES", crypto_direction),
+        ("supertrend", "RUN_SUPERTREND", "ST_EXCHANGES", crypto_direction),
+        ("gold", "RUN_GOLD", "GOLD_EXCHANGES", gold_direction),
+    )
+    selections = {}
+    for name, run_key, exchange_key, direction in definitions:
+        enabled = parse_bool(e.get(run_key))
+        exchanges = _parse_exchanges(e.get(exchange_key), EXCHANGES[name], name)
+        if enabled and not exchanges:
+            raise ValueError(f"{name} repository is selected; provide at least one exchange")
+        if not enabled and exchanges:
+            raise ValueError(f"{name} exchanges were supplied but its repository is not selected")
+        selections[name] = ScannerSelection(enabled, exchanges, direction)
+
     config = RunConfig(**selections, preflight_only=parse_bool(e.get("PREFLIGHT_ONLY", "false")))
     if not config.has_selection:
-        raise ValueError("Select at least one exchange checkbox in at least one scanner")
+        raise ValueError("Select at least one source repository")
     return config
