@@ -27,7 +27,6 @@ Ramzinex is excluded: the current Ichimoku main branch has no corresponding Pyth
 
 Open Actions → MEVERD Scanner Control Center → Run workflow.
 
-- Enable one, two, or all three scanners.
 - Tick the exchange checkboxes independently for Ichimoku, SuperTrend, and Gold High Quality.
 - Choose one shared direction for Ichimoku + SuperTrend, and a separate direction for Gold High Quality. This keeps the form within GitHub's 25-input limit.
 - Clicking **Run workflow** is the explicit authorization for the selected live scans. The workflow first runs offline tests and selection validation, then dispatches only the checked scanners/exchanges.
@@ -63,7 +62,7 @@ Both signal sheets include Scanner and Exchange columns. The workbook is uploade
 ## Safety and execution boundaries
 
 - No schedule is configured; the control center is manual-only.
-- No scanner is dispatched unless confirm_live_scans=YES.
+- The user must manually click Run workflow; that explicit launch authorizes the checked live scans. The workflow completes offline validation before dispatching selected source workflows.
 - Source scanners continue to use their existing public market-data workflows.
 - No private exchange endpoints, order placement, or automatic trading are used.
 - Fees, spread, slippage, and execution effects are not added by the control center.
