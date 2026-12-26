@@ -93,7 +93,7 @@ jobs:
           RUN_GOLD: ${{ inputs.run_gold }}
           GOLD_EXCHANGES: ${{ inputs.gold_exchanges }}
           GOLD_DIRECTION: ${{ inputs.gold_direction }}
-          CONFIRM_LIVE_SCANS: ${{ inputs.confirm_live_scans }}
+          CONFIRM_LIVE_SCANS: NO
         run: |
           python -m unittest discover -s tests -v
           python -m control_center.orchestrator
