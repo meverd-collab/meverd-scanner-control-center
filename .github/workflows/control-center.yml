@@ -107,4 +107,4 @@ jobs:
           name: meverd-scanner-control-center-report
           path: output/*.xlsx
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 10
