@@ -257,45 +257,137 @@ def _write_sheet(ws, rows: list[dict[str, Any]]) -> None:
             (len(str(c.value)) if c.value is not None else 0) for c in col[:250]) + 2))
 
 
-def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict[str, Any]]) -> Path:
+def _task_status(run: dict | None, workbook_count: int, failures: list[str]) -> str:
+    if workbook_count == 0:
+        return "FAILED"
+    if not run or run.get("conclusion") != "success" or failures:
+        return "PARTIAL"
+    return "SUCCESS"
+
+
+def _overall_status(task_results: list[dict[str, Any]], usable_workbooks: int) -> str:
+    if not task_results or usable_workbooks == 0:
+        return "FAILED"
+    if any(item.get("status") != "SUCCESS" for item in task_results):
+        return "PARTIAL"
+    return "COMPLETE"
+
+
+def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple[Path, str]:
+    """Build a workbook even when individual runs, artifacts, or workbooks fail."""
     OUTPUT.mkdir(exist_ok=True)
     confirmed: list[dict[str, Any]] = []
     recent: list[dict[str, Any]] = []
-    status_rows = []
+    status_rows: list[dict[str, Any]] = []
+    usable_workbooks = 0
+    normalized_results: list[dict[str, Any]] = []
+
     with TemporaryDirectory(prefix="meverd-control-") as tmp:
         root = Path(tmp)
-        for task, run in zip(tasks, runs):
+        for index, item in enumerate(task_results):
+            task = item["task"]
+            run = item.get("run")
             scanner, repo = task["scanner"], task["repo"]
-            artifacts = api.artifacts(repo, run["id"])
-            artifact_names = []
+            failures = list(item.get("failures", []))
+            artifact_names: list[str] = []
+            workbook_count = 0
+            parsed_workbooks = 0
+
+            if run:
+                try:
+                    artifacts = api.artifacts(repo, run["id"])
+                except Exception as exc:
+                    artifacts = []
+                    failures.append(f"Artifact listing failed: {type(exc).__name__}: {exc}")
+            else:
+                artifacts = []
+                failures.append("No workflow run was created or retrieved.")
+
             for artifact in artifacts:
                 if artifact.get("expired"):
+                    failures.append(f"Artifact expired: {artifact.get('name', artifact.get('id'))}")
                     continue
-                artifact_names.append(artifact.get("name", ""))
-                files = _safe_extract(api.artifact_zip(repo, artifact["id"]),
-                                      root / f"{scanner.replace(' ', '_')}_{artifact['id']}")
-                for file in files:
-                    low = file.name.lower()
-                    if not low.endswith(".xlsx"):
-                        continue
-                    for sheet in ("Qualified_Signals", "Confirmed_Signals"):
-                        confirmed.extend(_rows_from_sheet(file, sheet, scanner,
-                            task["exchanges"][0] if len(task["exchanges"]) == 1 else "",
-                            task["direction"]))
-                    recent.extend(_rows_from_sheet(file, "Recent_Signals", scanner,
-                        task["exchanges"][0] if len(task["exchanges"]) == 1 else "",
-                        task["direction"]))
+                artifact_name = artifact.get("name", "")
+                artifact_names.append(artifact_name)
+                try:
+                    archive = api.artifact_zip(repo, artifact["id"])
+                    files = _safe_extract(
+                        archive, root / f"{index}_{scanner.replace(' ', '_')}_{artifact['id']}"
+                    )
+                except Exception as exc:
+                    failures.append(
+                        f"Artifact {artifact_name or artifact.get('id')} download/extract failed: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    continue
+
+                xlsx_files = [file for file in files if file.suffix.lower() == ".xlsx"]
+                if not xlsx_files:
+                    failures.append(f"Artifact {artifact_name or artifact.get('id')} contained no Excel workbook.")
+                    continue
+
+                for file in xlsx_files:
+                    try:
+                        check = load_workbook(file, read_only=True, data_only=True)
+                        try:
+                            available_sheets = set(check.sheetnames)
+                        finally:
+                            check.close()
+                        signal_sheets = available_sheets.intersection(
+                            {"Qualified_Signals", "Confirmed_Signals", "Recent_Signals"}
+                        )
+                        if not signal_sheets:
+                            raise ValueError(
+                                "Workbook has none of the expected signal sheets "
+                                "(Qualified_Signals, Confirmed_Signals, Recent_Signals)"
+                            )
+
+                        workbook_count += 1
+                        usable_workbooks += 1
+                        parsed_workbooks += 1
+                        exchange_hint = task["exchanges"][0] if len(task["exchanges"]) == 1 else ""
+                        for sheet in ("Qualified_Signals", "Confirmed_Signals"):
+                            if sheet in available_sheets:
+                                confirmed.extend(_rows_from_sheet(
+                                    file, sheet, scanner, exchange_hint, task["direction"]
+                                ))
+                        if "Recent_Signals" in available_sheets:
+                            recent.extend(_rows_from_sheet(
+                                file, "Recent_Signals", scanner, exchange_hint, task["direction"]
+                            ))
+                    except Exception as exc:
+                        failures.append(
+                            f"Workbook {file.name} could not be parsed: {type(exc).__name__}: {exc}"
+                        )
+
+            if not artifacts:
+                failures.append("No non-expired source artifacts were found.")
+            task_status = _task_status(run, workbook_count, failures)
+            run_status = (run or {}).get("conclusion") or (run or {}).get("status") or "NOT_CREATED"
             for exchange in task["exchanges"]:
                 status_rows.append({
-                    "Scanner": scanner, "Exchange": exchange,
-                    "Direction_Filter": task["direction"], "Workflow": task["workflow"],
-                    "Run_ID": run["id"], "Run_Status": run.get("conclusion") or run.get("status"),
-                    "Status_Scope": "workflow-level", "Run_URL": run.get("html_url"),
+                    "Scanner": scanner,
+                    "Exchange": exchange,
+                    "Direction_Filter": task["direction"],
+                    "Workflow": task["workflow"],
+                    "Run_ID": (run or {}).get("id", ""),
+                    "Run_Status": run_status,
+                    "Task_Status": task_status,
+                    "Status_Scope": "workflow-level; repeated for selected exchanges",
+                    "Workbook_Count": workbook_count,
+                    "Parsed_Workbooks": parsed_workbooks,
                     "Artifacts": ", ".join(x for x in artifact_names if x),
+                    "Failure_Details": " | ".join(dict.fromkeys(failures)),
+                    "Run_URL": (run or {}).get("html_url", ""),
                 })
+            normalized_results.append({
+                "task": task, "run": run, "status": task_status,
+                "workbook_count": workbook_count, "failures": failures,
+            })
 
     confirmed = _dedupe(confirmed)
     recent = _dedupe(recent)
+    overall = _overall_status(normalized_results, usable_workbooks)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     destination = OUTPUT / f"MEVERD_Scanner_Control_Center_{stamp}.xlsx"
     wb = Workbook()
@@ -303,18 +395,38 @@ def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict
     summary.title = "Run_Summary"
     summary.append(["Metric", "Value"])
     summary_rows = [
+        ("overall_status", overall),
         ("generated_at_utc", datetime.now(timezone.utc).isoformat()),
-        ("selected_scanners", ", ".join(dict.fromkeys(t["scanner"] for t in tasks))),
-        ("selected_workflow_tasks", len(tasks)),
-        ("confirmed_signal_rows", len(confirmed)), ("recent_signal_rows", len(recent)),
-        ("read_only_public_market_data", True), ("private_exchange_endpoints", False),
-        ("orders_placed", False), ("fees_spread_slippage_included", False),
+        ("selected_scanners", ", ".join(dict.fromkeys(
+            x["task"]["scanner"] for x in task_results
+        ))),
+        ("selected_workflow_tasks", len(task_results)),
+        ("successful_tasks", sum(x["status"] == "SUCCESS" for x in normalized_results)),
+        ("partial_tasks", sum(x["status"] == "PARTIAL" for x in normalized_results)),
+        ("failed_tasks", sum(x["status"] == "FAILED" for x in normalized_results)),
+        ("usable_source_workbooks", usable_workbooks),
+        ("confirmed_signal_rows", len(confirmed)),
+        ("recent_signal_rows", len(recent)),
+        ("read_only_public_market_data", True),
+        ("private_exchange_endpoints", False),
+        ("orders_placed", False),
+        ("fees_spread_slippage_included", False),
     ]
-    for row in summary_rows: summary.append(list(row))
+    for row in summary_rows:
+        summary.append(list(row))
+
     status = wb.create_sheet("Scanner_Status")
-    status.append(["Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID", "Run_Status", "Status_Scope", "Run_URL", "Artifacts"])
+    status.append([
+        "Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID",
+        "Run_Status", "Task_Status", "Status_Scope", "Workbook_Count",
+        "Parsed_Workbooks", "Artifacts", "Failure_Details", "Run_URL",
+    ])
     for row in status_rows:
-        status.append([row[k] for k in ("Scanner","Exchange","Direction_Filter","Workflow","Run_ID","Run_Status","Status_Scope","Run_URL","Artifacts")])
+        status.append([row[k] for k in (
+            "Scanner", "Exchange", "Direction_Filter", "Workflow", "Run_ID",
+            "Run_Status", "Task_Status", "Status_Scope", "Workbook_Count",
+            "Parsed_Workbooks", "Artifacts", "Failure_Details", "Run_URL",
+        )])
     _write_sheet(wb.create_sheet("Confirmed_Signals"), confirmed)
     _write_sheet(wb.create_sheet("Recent_Signals"), recent)
     for ws in wb.worksheets:
@@ -322,8 +434,7 @@ def collect_and_report(api: GitHub, tasks: list[dict[str, Any]], runs: list[dict
             ws.freeze_panes = "A2"
             ws.auto_filter.ref = ws.dimensions
     wb.save(destination)
-    return destination
-
+    return destination, overall
 
 def main() -> None:
     config = from_env()
@@ -339,23 +450,55 @@ def main() -> None:
     token = os.environ.get("MEVERD_SCANNER_DISPATCH_TOKEN", "")
     if not token:
         raise RuntimeError("Missing repository secret MEVERD_SCANNER_DISPATCH_TOKEN. See README for setup.")
+
     api = GitHub(token)
     tasks = make_tasks(config)
-    dispatch_times = []
-    for task in tasks:
-        started = time.time()
-        api.dispatch(task["repo"], task["workflow"], task["inputs"])
-        dispatch_times.append(started)
-        print(f"Dispatched {task['scanner']} / {', '.join(task['exchanges'])} ({task['workflow']})", flush=True)
-    runs = []
-    for task, started in zip(tasks, dispatch_times):
-        run = api.wait_for_run(task["repo"], task["workflow"], started)
-        runs.append(run)
-        print(f"Completed {task['scanner']} run {run['id']}: {run.get('conclusion')}", flush=True)
-    report = collect_and_report(api, tasks, runs)
+    task_results: list[dict[str, Any]] = []
+    dispatch_times: dict[int, float] = {}
+
+    # Dispatch independently: one failed dispatch must not prevent other scanners from running.
+    for index, task in enumerate(tasks):
+        try:
+            started = time.time()
+            api.dispatch(task["repo"], task["workflow"], task["inputs"])
+            dispatch_times[index] = started
+            task_results.append({"task": task, "run": None, "failures": []})
+            print(
+                f"Dispatched {task['scanner']} / {', '.join(task['exchanges'])} "
+                f"({task['workflow']})", flush=True
+            )
+        except Exception as exc:
+            task_results.append({
+                "task": task, "run": None,
+                "failures": [f"Workflow dispatch failed: {type(exc).__name__}: {exc}"],
+            })
+            print(f"Dispatch failed for {task['scanner']}: {exc}", flush=True)
+
+    # Wait independently: a timeout or failed run does not discard other completed results.
+    for index, item in enumerate(task_results):
+        if index not in dispatch_times:
+            continue
+        task = item["task"]
+        try:
+            run = api.wait_for_run(task["repo"], task["workflow"], dispatch_times[index])
+            item["run"] = run
+            print(
+                f"Completed {task['scanner']} run {run.get('id')}: "
+                f"{run.get('conclusion') or run.get('status')}", flush=True
+            )
+            if run.get("conclusion") != "success":
+                item["failures"].append(
+                    f"Source workflow concluded: {run.get('conclusion') or run.get('status')}"
+                )
+        except Exception as exc:
+            item["failures"].append(f"Workflow wait failed: {type(exc).__name__}: {exc}")
+            print(f"Could not collect run for {task['scanner']}: {exc}", flush=True)
+
+    report, overall = collect_and_report(api, task_results)
     print(f"Control-center workbook: {report}", flush=True)
-    if any(run.get("conclusion") != "success" for run in runs):
-        raise RuntimeError("One or more scanner workflows did not succeed; inspect Scanner_Status and source run links.")
+    print(f"OVERALL_REPORT_STATUS={overall}", flush=True)
+    if overall == "FAILED":
+        raise RuntimeError("No usable source workbook was collected; the status workbook is marked FAILED.")
 
 
 if __name__ == "__main__":
