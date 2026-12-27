@@ -2,7 +2,8 @@ name: MEVERD Scanner Control Center
 
 on:
   schedule:
-    - cron: '55 3 * * *'
+    - cron: '40 7 * * *'
+      timezone: Asia/Tehran
   workflow_dispatch:
     inputs:
       run_ichimoku:
