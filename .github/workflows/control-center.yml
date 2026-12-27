@@ -2,7 +2,7 @@ name: MEVERD Scanner Control Center
 
 on:
   schedule:
-    - cron: '55 4 * * *'
+    - cron: '30 0 * * *'
   workflow_dispatch:
     inputs:
       run_ichimoku:
@@ -107,4 +107,4 @@ jobs:
           name: meverd-scanner-control-center-report
           path: output/*.xlsx
           if-no-files-found: warn
-          retention-days: 10
+          retention-days: 30
