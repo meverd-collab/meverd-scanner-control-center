@@ -18,6 +18,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .config import RunConfig, ScannerSelection, from_env
+from .tabdeal_margin import fetch_margin_catalogue, classify_margin_symbol
 
 ORG = "meverd-collab"
 ICHIMOKU_REPO = f"{ORG}/meverd-ichimoku-binance-spot-scanner"
@@ -196,7 +197,7 @@ def _direction(row: dict[str, Any]) -> str:
 
 
 def _rows_from_sheet(path: Path, sheet: str, scanner: str, exchange_hint: str,
-                     direction_filter: str) -> list[dict[str, Any]]:
+                     direction_filter: str, margin_catalogue: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         if sheet not in wb.sheetnames:
@@ -217,6 +218,12 @@ def _rows_from_sheet(path: Path, sheet: str, scanner: str, exchange_hint: str,
             exchange = next((str(v) for k, v in row.items()
                              if str(k).strip().lower() in {"source_exchange", "exchange"} and v), exchange_hint)
             cleaned = {k: v for k, v in row.items() if k not in {"Source_Exchange", "source_exchange"}}
+            symbol_value = next((v for k, v in row.items()
+                                 if str(k).strip().lower() in {
+                                     "symbol", "pair", "bitpin_symbol", "bit24_symbol",
+                                     "trading_pair", "market"
+                                 } and v), "")
+            cleaned["Margin_Status"] = classify_margin_symbol(symbol_value, margin_catalogue or {})
             output.append({"Scanner": scanner, "Exchange": exchange, **cleaned})
         return output
     finally:
@@ -382,7 +389,8 @@ def _exchange_status(health: dict[str, Any] | None, run: dict | None,
     return "SUCCESS", "; ".join(notes) or "Exchange-level checks passed."
 
 
-def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple[Path, str]:
+def collect_and_report(api: GitHub, task_results: list[dict[str, Any]],
+                       margin_catalogue: dict[str, Any] | None = None) -> tuple[Path, str]:
     """Build a workbook despite isolated run/artifact failures and expose exchange health."""
     OUTPUT.mkdir(exist_ok=True)
     confirmed: list[dict[str, Any]] = []
@@ -479,11 +487,11 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
                         for sheet in ("Qualified_Signals", "Confirmed_Signals"):
                             if sheet in available_sheets:
                                 confirmed.extend(_rows_from_sheet(
-                                    file, sheet, scanner, file_exchange_hint, task["direction"]
+                                    file, sheet, scanner, file_exchange_hint, task["direction"], margin_catalogue
                                 ))
                         if "Recent_Signals" in available_sheets:
                             recent.extend(_rows_from_sheet(
-                                file, "Recent_Signals", scanner, file_exchange_hint, task["direction"]
+                                file, "Recent_Signals", scanner, file_exchange_hint, task["direction"], margin_catalogue
                             ))
                     except Exception as exc:
                         failures.append(
@@ -564,6 +572,10 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
         ("private_exchange_endpoints", False),
         ("orders_placed", False),
         ("fees_spread_slippage_included", False),
+        ("tabdeal_margin_catalogue_status", "SUCCESS" if margin_catalogue and margin_catalogue.get("available") else "UNAVAILABLE"),
+        ("tabdeal_margin_catalogue_symbols", (margin_catalogue or {}).get("unique_symbols", 0)),
+        ("tabdeal_margin_catalogue_fetched_at_utc", (margin_catalogue or {}).get("fetched_at_utc", "")),
+        ("tabdeal_margin_catalogue_error", (margin_catalogue or {}).get("error", "")),
     ]
     for row in summary_rows:
         summary.append(list(row))
@@ -584,6 +596,19 @@ def collect_and_report(api: GitHub, task_results: list[dict[str, Any]]) -> tuple
         )])
     _write_sheet(wb.create_sheet("Confirmed_Signals"), confirmed)
     _write_sheet(wb.create_sheet("Recent_Signals"), recent)
+    margin_ws = wb.create_sheet("Tabdeal_Margin_Catalogue")
+    margin_ws.append(["Symbol_Key", "Tabdeal_Symbol", "Base_Borrowable", "Quote_Borrowable", "Max_Leverage"])
+    if margin_catalogue and margin_catalogue.get("available"):
+        for key, item in sorted(margin_catalogue.get("symbols", {}).items()):
+            margin_ws.append([key, item.get("tabdealSymbol"), item.get("baseBorrowable"),
+                              item.get("quoteBorrowable"), item.get("maxLeverage")])
+    else:
+        margin_ws.append(["UNAVAILABLE", "", "", "", (margin_catalogue or {}).get("error", "Not fetched")])
+    margin_ws.freeze_panes = "A2"
+    margin_ws.auto_filter.ref = margin_ws.dimensions
+    for cell in margin_ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="243B53")
     for ws in wb.worksheets:
         if ws.max_row == 1:
             ws.freeze_panes = "A2"
@@ -607,6 +632,15 @@ def main() -> None:
         raise RuntimeError("Missing repository secret MEVERD_SCANNER_DISPATCH_TOKEN. See README for setup.")
 
     api = GitHub(token)
+    # Fetch the public Tabdeal margin market catalogue once for the whole report.
+    # An API outage must not stop the scanners; rows will be marked UNVERIFIED.
+    margin_catalogue = fetch_margin_catalogue()
+    print(json.dumps({
+        "tabdeal_margin_catalogue": "SUCCESS" if margin_catalogue.get("available") else "UNAVAILABLE",
+        "unique_margin_symbols": margin_catalogue.get("unique_symbols", 0),
+        "fetched_at_utc": margin_catalogue.get("fetched_at_utc"),
+        "error": margin_catalogue.get("error", ""),
+    }, ensure_ascii=False), flush=True)
     tasks = make_tasks(config)
     task_results: list[dict[str, Any]] = []
     dispatch_times: dict[int, float] = {}
@@ -649,7 +683,7 @@ def main() -> None:
             item["failures"].append(f"Workflow wait failed: {type(exc).__name__}: {exc}")
             print(f"Could not collect run for {task['scanner']}: {exc}", flush=True)
 
-    report, overall = collect_and_report(api, task_results)
+    report, overall = collect_and_report(api, task_results, margin_catalogue)
     print(f"Control-center workbook: {report}", flush=True)
     print(f"OVERALL_REPORT_STATUS={overall}", flush=True)
     if overall == "PARTIAL":
