@@ -32,3 +32,21 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Live read-only Tabdeal margin API smoke test
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import json
+          from control_center.tabdeal_margin import fetch_margin_catalogue
+          result = fetch_margin_catalogue()
+          print(json.dumps({
+              "status": "SUCCESS" if result["available"] else "FAILED",
+              "http_status": result.get("http_status"),
+              "unique_margin_symbols": result.get("unique_symbols"),
+              "fetched_at_utc": result.get("fetched_at_utc"),
+              "error": result.get("error"),
+          }, ensure_ascii=False))
+          if not result["available"] or result["unique_symbols"] < 1:
+              raise SystemExit(1)
+          PY
