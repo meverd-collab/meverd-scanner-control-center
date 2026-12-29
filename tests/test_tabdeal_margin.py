@@ -51,6 +51,18 @@ class TabdealMarginClassificationTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "GET")
         self.assertIsNone(request.get_header("Authorization"))
 
+    def test_margin_status_column_is_adjacent_to_symbol(self):
+        from openpyxl import Workbook
+        from control_center.orchestrator import _write_sheet
+        wb = Workbook()
+        ws = wb.active
+        _write_sheet(ws, [{"Scanner": "Ichimoku", "Exchange": "Tabdeal",
+                           "Symbol": "BTCUSDT", "Direction": "BUY",
+                           "Margin_Status": "اهرم‌دار"}])
+        headers = [cell.value for cell in ws[1]]
+        self.assertEqual(headers[headers.index("Symbol") + 1], "Margin_Status")
+        wb.close()
+
 
 if __name__ == "__main__":
     unittest.main()
