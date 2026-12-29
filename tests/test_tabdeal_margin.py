@@ -38,6 +38,8 @@ class TabdealMarginClassificationTests(unittest.TestCase):
         response = mock.MagicMock()
         response.status = 200
         response.read.return_value = __import__("json").dumps(payload).encode()
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
         with mock.patch("control_center.tabdeal_margin.urllib.request.urlopen",
                         return_value=response) as urlopen:
             result = fetch_margin_catalogue()
