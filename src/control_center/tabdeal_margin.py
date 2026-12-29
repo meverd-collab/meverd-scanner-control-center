@@ -57,9 +57,7 @@ def fetch_margin_catalogue(timeout: int = 35) -> dict[str, Any]:
         for record in records:
             raw_symbol = record.get("symbol")
             tabdeal_symbol = str(record.get("tabdealSymbol") or "")
-            normalized = normalize_symbol(raw_symbol)
-            if not normalized:
-                normalized = normalize_symbol(tabdeal_symbol)
+            normalized = normalize_symbol(tabdeal_symbol) or normalize_symbol(raw_symbol)
             if not normalized:
                 continue
             pair = pairs.setdefault(normalized, {
