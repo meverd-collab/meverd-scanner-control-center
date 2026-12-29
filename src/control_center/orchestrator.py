@@ -248,6 +248,17 @@ def _write_sheet(ws, rows: list[dict[str, Any]]) -> None:
         for key in row:
             if key not in columns:
                 columns.append(key)
+    # Keep the leverage classification directly beside the symbol identifier.
+    symbol_column = next((name for name in (
+        "Symbol", "symbol", "Pair", "pair", "Bitpin_Symbol", "Bit24_Symbol",
+        "trading_pair", "market"
+    ) if name in columns), None)
+    if "Margin_Status" in columns:
+        columns.remove("Margin_Status")
+        if symbol_column:
+            columns.insert(columns.index(symbol_column) + 1, "Margin_Status")
+        else:
+            columns.append("Margin_Status")
     ws.append(columns)
     for row in rows:
         ws.append([row.get(k) for k in columns])
