@@ -1,0 +1,88 @@
+name: MEVERD — Three Scanners / Tabdeal Only
+
+on:
+  workflow_dispatch:
+    inputs:
+      execution_mode:
+        description: "Offline validation only, or live read-only market scans"
+        required: true
+        type: choice
+        options:
+          - offline
+          - live
+        default: offline
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meverd-three-scanners-tabdeal
+  cancel-in-progress: false
+
+jobs:
+  tabdeal-three-scanners:
+    name: Ichimoku + SuperTrend + Gold / Tabdeal / BUY + SELL
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout control center
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install report dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run control-center offline tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate fixed Tabdeal / BOTH selection
+        env:
+          PYTHONPATH: src
+          PREFLIGHT_ONLY: "true"
+          RUN_ICHIMOKU: "true"
+          RUN_SUPERTREND: "true"
+          RUN_GOLD: "true"
+          ICHI_EXCHANGES: "Tabdeal"
+          ST_EXCHANGES: "Tabdeal"
+          GOLD_EXCHANGES: "Tabdeal"
+          CRYPTO_DIRECTION: "BOTH"
+          GOLD_DIRECTION: "BOTH"
+        run: python -m control_center.orchestrator
+
+      - name: Run all three live scanners and build consolidated Excel
+        if: ${{ inputs.execution_mode == 'live' && success() }}
+        env:
+          PYTHONPATH: src
+          PREFLIGHT_ONLY: "false"
+          RUN_ICHIMOKU: "true"
+          RUN_SUPERTREND: "true"
+          RUN_GOLD: "true"
+          ICHI_EXCHANGES: "Tabdeal"
+          ST_EXCHANGES: "Tabdeal"
+          GOLD_EXCHANGES: "Tabdeal"
+          CRYPTO_DIRECTION: "BOTH"
+          GOLD_DIRECTION: "BOTH"
+          MEVERD_SCANNER_DISPATCH_TOKEN: ${{ secrets.MEVERD_SCANNER_DISPATCH_TOKEN }}
+        run: python -m control_center.orchestrator
+
+      - name: Confirm offline-only mode
+        if: ${{ inputs.execution_mode == 'offline' && success() }}
+        run: echo "Offline validation completed. No source scanner was dispatched and no exchange API was contacted."
+
+      - name: Upload consolidated Excel report
+        if: ${{ always() && hashFiles('output/*.xlsx') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: meverd-tabdeal-three-scanners-report
+          path: output/*.xlsx
+          if-no-files-found: warn
+          retention-days: 30
