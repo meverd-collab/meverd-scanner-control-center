@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import urllib.error
 import urllib.request
@@ -73,6 +72,40 @@ def find_asset_records(payload: Any) -> list[dict[str, Any]]:
     return [{"value": payload}]
 
 
+
+def build_pair_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse the two asset rows per margin symbol into one trading-pair row."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        symbol = str(record.get("symbol") or "").strip()
+        if symbol:
+            grouped.setdefault(symbol, []).append(record)
+
+    pairs: list[dict[str, Any]] = []
+    for symbol, rows in sorted(grouped.items()):
+        tabdeal_symbol = str(rows[0].get("tabdealSymbol") or "")
+        if "_" in tabdeal_symbol:
+            base_asset, quote_asset = tabdeal_symbol.rsplit("_", 1)
+        else:
+            base_asset, quote_asset = "", ""
+
+        base_row = next((row for row in rows if str(row.get("assetName") or "") == base_asset), None)
+        quote_row = next((row for row in rows if str(row.get("assetName") or "") == quote_asset), None)
+        pairs.append({
+            "symbol": symbol,
+            "tabdealSymbol": tabdeal_symbol,
+            "baseAsset": base_asset,
+            "quoteAsset": quote_asset,
+            "baseBorrowable": base_row.get("isBorrowable") if base_row else None,
+            "quoteBorrowable": quote_row.get("isBorrowable") if quote_row else None,
+            "maxLeverage": (base_row or rows[0]).get("maxLeverage"),
+            "baseMaxBorrow": base_row.get("userMaxBorrow") if base_row else None,
+            "quoteMaxBorrow": quote_row.get("userMaxBorrow") if quote_row else None,
+            "shortBorrowFlag": base_row.get("isBorrowable") if base_row else None,
+        })
+    return pairs
+
+
 def excel_value(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -93,6 +126,7 @@ def main() -> int:
     fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload, http_status = fetch_payload()
     records = find_asset_records(payload)
+    pairs = build_pair_records(records)
 
     filename = f"Tabdeal_Margin_All_Assets_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}UTC.xlsx"
     output_path = OUTPUT_DIR / filename
@@ -107,6 +141,9 @@ def main() -> int:
         ("HTTP status", http_status),
         ("Fetched at (UTC)", fetched_at),
         ("Extracted asset records", len(records)),
+        ("Unique margin symbols", len(pairs)),
+        ("Base assets marked borrowable", sum(1 for pair in pairs if pair["shortBorrowFlag"] is True)),
+        ("Base assets not marked borrowable", sum(1 for pair in pairs if pair["shortBorrowFlag"] is False)),
         ("Authentication", "Not used; public read-only endpoint"),
         ("Trading actions", "None — GET request only"),
         ("Raw response included", "Yes; see Raw_JSON sheet"),
@@ -129,6 +166,16 @@ def main() -> int:
     for record in records:
         assets.append([excel_value(record.get(key)) if key != "raw_record" else json.dumps(record, ensure_ascii=False) for key in all_keys])
 
+    pair_sheet = wb.create_sheet("Margin_Pairs")
+    pair_headers = [
+        "symbol", "tabdealSymbol", "baseAsset", "quoteAsset",
+        "baseBorrowable", "quoteBorrowable", "maxLeverage",
+        "baseMaxBorrow", "quoteMaxBorrow", "shortBorrowFlag",
+    ]
+    pair_sheet.append(pair_headers)
+    for pair in pairs:
+        pair_sheet.append([excel_value(pair.get(key)) for key in pair_headers])
+
     raw = wb.create_sheet("Raw_JSON")
     raw.append(["Part", "JSON"])
     raw_text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
@@ -137,7 +184,7 @@ def main() -> int:
         raw.append([index // chunk_size + 1, raw_text[index:index + chunk_size]])
 
     header_fill = PatternFill("solid", fgColor="17365D")
-    for ws in (summary, assets, raw):
+    for ws in (summary, assets, pair_sheet, raw):
         for cell in ws[1]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = header_fill
@@ -156,6 +203,8 @@ def main() -> int:
         "endpoint": API_URL,
         "http_status": http_status,
         "asset_records": len(records),
+        "unique_symbols": len(pairs),
+        "base_assets_borrowable": sum(1 for pair in pairs if pair["shortBorrowFlag"] is True),
         "workbook": str(output_path),
         "raw_json": str(json_path),
         "authentication_used": False,
